@@ -1,61 +1,123 @@
-// Every tuning number and colour in one place. The playfield is a fixed 1280x720 logical area;
-// the renderer scales it to the window, so no rule below depends on the screen size.
+// Tuning constants, field geometry, team rosters, kits, and match states for Floodlight Five.
 
-export const FIELD = { width: 1280, height: 720, groundY: 664 };
-
-/** The simulation's fixed step, in seconds: 60 updates a second whatever the display's rate. */
+export const GAME_TITLE = 'FLOODLIGHT FIVE';
 export const STEP = 1 / 60;
 
+export const FIELD = {
+  width: 1280,
+  height: 720,
+  left: 96,
+  right: 1184,
+  top: 104,
+  bottom: 636,
+  centerX: 640,
+  centerY: 370,
+};
+
+export const GOALS = {
+  width: 38,
+  height: 156,
+  top: 292,
+  bottom: 448,
+  postRadius: 6,
+  penaltyWidth: 168,
+  penaltyHeight: 316,
+  sixYardWidth: 64,
+  sixYardHeight: 196,
+  penaltySpotOffset: 118,
+  centerCircleRadius: 78,
+  cornerArcRadius: 20,
+};
+
+export const MATCH = {
+  halfRealSeconds: 90,
+  halfGameMinutes: 45,
+  kickoffHoldSeconds: 1.2,
+  goalHoldSeconds: 2.5,
+  halftimeHoldSeconds: 2.2,
+};
+
+export const BALL = {
+  radius: 10,
+  groundFriction: 0.984,
+  airFriction: 0.994,
+  gravity: 760,
+  bounceRestitution: 0.58,
+  boardRestitution: 0.78,
+  postRestitution: 0.82,
+  passSpeed: 540,
+  minShotSpeed: 620,
+  maxShotSpeed: 960,
+  shotLiftMin: 180,
+  shotLiftMax: 330,
+  trailLength: 10,
+};
+
 export const PLAYER = {
-  width: 72,
-  height: 24,
-  speed: 560,
-  invulnerable: 1.5,
+  radius: 18,
+  baseSpeed: 205,
+  sprintSpeed: 295,
+  keeperSpeed: 235,
+  staminaMax: 100,
+  staminaDrainPerSec: 34,
+  staminaRegenPerSec: 20,
+  controlRadius: 26,
+  kickCooldown: 0.24,
+  tackleCooldown: 0.45,
 };
 
-export const LIVES = 3;
-
-export const BLOCK = {
-  minWidth: 40,
-  maxWidth: 110,
-  height: 36,
-  speed: 240,
-  speedPerLevel: 30,
-  speedJitter: 90,
-  interval: 0.55,
-  intervalScale: 0.88,
-  minInterval: 0.14,
-  dodgePoints: 1,
+export const STATE = {
+  TITLE: 'TITLE',
+  KICKOFF: 'KICKOFF',
+  PLAY: 'PLAY',
+  GOAL: 'GOAL',
+  HALFTIME: 'HALFTIME',
+  FULLTIME: 'FULLTIME',
 };
 
-export const COIN = {
-  size: 24,
-  speed: 190,
-  speedPerLevel: 14,
-  interval: 1.4,
-  intervalJitter: 0.8,
-  points: 10,
+export const TEAMS = {
+  home: {
+    key: 'home',
+    name: 'Alder United',
+    abbr: 'ALD',
+    primary: '#183568',
+    secondary: '#f5f7fa',
+    accent: '#62a8ff',
+    keeper: '#e5b222',
+    roster: [
+      { role: 'GK', number: 1, name: 'WARD', rx: 0.05, ry: 0.50 },
+      { role: 'DEF', number: 4, name: 'COLE', rx: 0.24, ry: 0.50 },
+      { role: 'MID', number: 7, name: 'SATO', rx: 0.41, ry: 0.24 },
+      { role: 'MID', number: 8, name: 'DIAZ', rx: 0.41, ry: 0.76 },
+      { role: 'FWD', number: 9, name: 'KERR', rx: 0.48, ry: 0.50 },
+    ],
+  },
+  away: {
+    key: 'away',
+    name: 'Crimson Rovers',
+    abbr: 'CRM',
+    primary: '#b81d33',
+    secondary: '#f6ecd9',
+    accent: '#ff7a8a',
+    keeper: '#149e96',
+    roster: [
+      { role: 'GK', number: 1, name: 'NOVA', rx: 0.95, ry: 0.50 },
+      { role: 'DEF', number: 5, name: 'HALE', rx: 0.76, ry: 0.50 },
+      { role: 'MID', number: 6, name: 'BORG', rx: 0.59, ry: 0.24 },
+      { role: 'MID', number: 10, name: 'CHEN', rx: 0.59, ry: 0.76 },
+      { role: 'FWD', number: 11, name: 'VANCE', rx: 0.52, ry: 0.50 },
+    ],
+  },
 };
 
-/** Seconds of play per level, and the last level: speeds and spawn rates stop growing there. */
-export const LEVEL = { seconds: 12, max: 12 };
-
-/** How many falling things can exist at once; the pool is allocated once, at boot. */
-export const POOL_SIZE = 64;
-
-export const PALETTE = {
-  backdrop: '#11141b',
-  sky: '#1b1f2a',
-  ground: '#2a3040',
-  player: '#4fc3f7',
-  block: '#e5534b',
-  coin: '#f2c94c',
-  panel: '#252b38',
-  text: '#eef1f5',
-  muted: '#8b93a3',
+export const COLORS = {
+  bg: '#0c131d',
+  standBg: '#16202e',
+  turfA: '#26783c',
+  turfB: '#2d8645',
+  line: 'rgba(255,255,255,0.92)',
+  hudBg: 'rgba(11,18,30,0.92)',
+  hudBorder: 'rgba(255,255,255,0.22)',
+  text: '#f7f9fc',
+  gold: '#ffd147',
 };
-
-export const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
-
-/** Where the best score is kept between visits (this browser only). */
-export const BEST_KEY = 'block-dodger.best';

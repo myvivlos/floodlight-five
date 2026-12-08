@@ -1,79 +1,101 @@
-// The screenshot scenes behind ?shot=start|play|end. Each one plays the real rules forward from a
-// fresh world for a fixed number of steps, steered by a simple autopilot (look ahead each way the
-// paddle could move, keep clear of blocks, chase the lowest coin when that is safe), so the frame
-// is what a short game really looks like and the same seed always gives the same frame.
-import { FIELD, PLAYER, STEP } from './config.js';
-import { EVENT_OVER, KIND_BLOCK } from './world.js';
-import { SCREEN_OVER, SCREEN_PLAY, SCREEN_TITLE } from './render.js';
+// Dev hook: stages ?shot=match|title|goal|fulltime|half&seed=<int>&t=<seconds> through the real state machine.
+import { FIELD, STATE, STEP } from './config.js';
+import { computeAutopilotInput } from './ai.js';
 
-const START_SECONDS = 5;
-const PLAY_SECONDS = 26;
-const END_LIMIT_SECONDS = 600;
+const IDLE_INPUT = {
+  moveX: 0,
+  moveY: 0,
+  sprint: false,
+  passPressed: false,
+  shootHeld: false,
+  shootCharge: 0,
+  shootReleased: false,
+  shootPower: 0,
+  aimX: FIELD.right,
+  aimY: FIELD.centerY,
+  hasAim: false,
+  confirmPressed: false,
+  restartPressed: false,
+  pausePressed: false,
+};
+
 /**
- * How far ahead, in seconds, the autopilot checks each way it could move: the play scene's pilot
- * looks well ahead and keeps all its lives; the end scene's looks only a moment ahead, so it is
- * caught out once the blocks speed up, as a hurried player is.
+ * Parse `?shot=...&seed=...&t=...` query parameters for deterministic screenshot staging.
+ * @param {string} search
  */
-const HORIZON_PLAY = 0.7;
-const HORIZON_END = 0.25;
-const SAMPLE = 1 / 30;
-const DIRECTIONS = [0, -1, 1];
-/** Extra room, each side, it keeps between the paddle and a block. */
-const MARGIN = 10;
-
-/** Seconds until moving in `direction` (-1, 0, 1) runs the paddle into a block; Infinity when it never does. */
-function timeToHit(state, direction, horizon) {
-  const player = state.player;
-  for (let t = SAMPLE; t <= horizon; t += SAMPLE) {
-    const x = Math.min(FIELD.width - player.width, Math.max(0, player.x + direction * PLAYER.speed * t));
-    for (let index = 0; index < state.items.length; index += 1) {
-      const item = state.items[index];
-      if (!item.active || item.kind !== KIND_BLOCK) continue;
-      const y = item.y + item.speed * t;
-      if (y + item.height > player.y && y < player.y + player.height && item.x < x + player.width + MARGIN && item.x + item.width > x - MARGIN) return t;
-    }
-  }
-  return Infinity;
-}
-
-/** Of the safe ways to move, the one toward the lowest coin (or the centre); else the one that is hit last. */
-function autopilot(state, horizon) {
-  const player = state.player;
-  let coin = null;
-  for (let index = 0; index < state.items.length; index += 1) {
-    const item = state.items[index];
-    if (item.active && item.kind !== KIND_BLOCK && (coin === null || item.y > coin.y)) coin = item;
-  }
-  const target = coin === null ? FIELD.width / 2 : coin.x + coin.width / 2;
-  const centre = player.x + player.width / 2;
-  const wanted = target > centre + 8 ? 1 : target < centre - 8 ? -1 : 0;
-  let best = wanted;
-  let bestTime = timeToHit(state, wanted, horizon);
-  for (let index = 0; index < DIRECTIONS.length && bestTime !== Infinity; index += 1) {
-    const time = timeToHit(state, DIRECTIONS[index], horizon);
-    if (time > bestTime) {
-      bestTime = time;
-      best = DIRECTIONS[index];
-    }
-  }
-  return best;
+export function parseShotParams(search) {
+  const params = new URLSearchParams(search);
+  const shot = params.get('shot');
+  const seedRaw = Number.parseInt(params.get('seed') ?? '', 10);
+  const seed = Number.isInteger(seedRaw) ? seedRaw : 3;
+  const tRaw = params.get('t');
+  const tParsed = tRaw !== null ? Number.parseFloat(tRaw) : NaN;
+  const t = Number.isFinite(tParsed) && tParsed >= 0 ? tParsed : null;
+  return { shot, seed, t };
 }
 
 /**
- * Set `world` to the named scene (start, play or end; any other name is start) and return the
- * screen to draw over it and the best score to show.
+ * Advance `match` deterministically using its real update loop to stage the requested scene.
  */
-export function stageShot(name, world) {
-  world.reset();
-  if (name !== 'play' && name !== 'end') {
-    for (let index = 0; index < START_SECONDS / STEP; index += 1) world.step(STEP, 0, true);
-    return { screen: SCREEN_TITLE, best: 0 };
+export function stageShot(match, rng, { shot, t }) {
+  match.reset();
+
+  if (shot === 'title') {
+    for (let i = 0; i < 150; i += 1) {
+      match.step(STEP, IDLE_INPUT);
+    }
+    return;
   }
-  const limit = name === 'end' ? END_LIMIT_SECONDS : PLAY_SECONDS;
-  const horizon = name === 'end' ? HORIZON_END : HORIZON_PLAY;
-  for (let index = 0; index < limit / STEP; index += 1) {
-    if (world.step(STEP, autopilot(world.state, horizon), false) & EVENT_OVER) break;
+
+  match.startMatch();
+
+  if (shot === 'goal') {
+    const minT = t ?? 0;
+    for (let i = 0; i < 12000; i += 1) {
+      match.step(STEP, computeAutopilotInput(match.state, rng));
+      if (match.state.realTime >= minT && match.state.phase === STATE.GOAL) {
+        for (let k = 0; k < 20; k += 1) {
+          match.step(STEP, IDLE_INPUT);
+        }
+        return;
+      }
+    }
+    return;
   }
-  const over = world.state.lives === 0;
-  return { screen: over ? SCREEN_OVER : SCREEN_PLAY, best: world.state.score };
+
+  if (shot === 'half') {
+    for (let i = 0; i < 8000; i += 1) {
+      match.step(STEP, computeAutopilotInput(match.state, rng));
+      if (match.state.phase === STATE.HALFTIME) {
+        for (let k = 0; k < 12; k += 1) {
+          match.step(STEP, IDLE_INPUT);
+        }
+        return;
+      }
+    }
+    return;
+  }
+
+  if (shot === 'fulltime') {
+    for (let i = 0; i < 16000; i += 1) {
+      match.step(STEP, computeAutopilotInput(match.state, rng));
+      if (match.state.phase === STATE.FULLTIME) {
+        return;
+      }
+    }
+    return;
+  }
+
+  // Default: 'match' live play at target realTime (default 126 s -> 63:00 on match clock)
+  const targetT = t ?? 126;
+  const maxT = targetT + 6;
+  for (let i = 0; i < 16000; i += 1) {
+    match.step(STEP, computeAutopilotInput(match.state, rng));
+    if (match.state.realTime >= targetT && match.state.phase === STATE.PLAY) {
+      return;
+    }
+    if (match.state.realTime >= maxT) {
+      return;
+    }
+  }
 }

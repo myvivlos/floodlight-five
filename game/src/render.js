@@ -1,141 +1,223 @@
-// Drawing only: the world's state and the current screen in, pixels out. The 1280x720 playfield
-// is scaled to fit the window and centred, the margin filled with the backdrop colour. Flat
-// rectangles and circles, canvas text for the HUD and the panels. Text that holds a number is
-// rebuilt only when the number changes, so a frame allocates nothing.
-import { FIELD, FONT, LIVES, PALETTE } from './config.js';
-import { KIND_COIN } from './world.js';
+// DPR-aware 1280x720 letterboxed canvas renderer: pitch, pass hints, players, rising ball, effects, HUD, and overlays.
+import { BALL, COLORS, FIELD, STATE } from './config.js';
+import { createPitchAssets, drawGoals, drawPitchAndCrowd } from './pitch.js';
+import { drawPlayer } from './players.js';
+import { drawHud } from './hud.js';
+import { drawOverlayScreen } from './screens.js';
 
-export const SCREEN_TITLE = 'title';
-export const SCREEN_PLAY = 'play';
-export const SCREEN_PAUSED = 'paused';
-export const SCREEN_OVER = 'over';
+function drawPassHintArrow(ctx, carrier, option) {
+  if (!carrier || !option) return;
+  const tx = option.leadX;
+  const ty = option.leadY;
+  const dx = tx - carrier.x;
+  const dy = ty - carrier.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 36) return;
 
-/** The panel's width; its height grows with its lines: room for the title, the lines and the prompt. */
-const PANEL = { width: 600, top: 134, line: 34, bottom: 70 };
-const LIFE_SIZE = 20;
-const LIFE_GAP = 8;
+  const angle = Math.atan2(dy, dx);
+  ctx.save();
+  ctx.strokeStyle = 'rgba(255, 209, 71, 0.86)';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([9, 7]);
+  ctx.beginPath();
+  ctx.moveTo(carrier.x, carrier.y);
+  ctx.lineTo(tx, ty);
+  ctx.stroke();
 
-function cachedLabel(prefix) {
-  let value = -1;
-  let text = '';
-  return function label(next) {
-    if (next !== value) {
-      value = next;
-      text = prefix + next;
-    }
-    return text;
-  };
+  ctx.setLineDash([]);
+  ctx.translate(tx, ty);
+  ctx.rotate(angle);
+  ctx.fillStyle = COLORS.gold;
+  ctx.beginPath();
+  ctx.moveTo(8, 0);
+  ctx.lineTo(-7, -6);
+  ctx.lineTo(-7, 6);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
 }
 
+function drawBall(ctx, ball) {
+  // Short, bright motion trail for readability at speed
+  const trailStart = Math.max(0, ball.trail.length - 5);
+  const trailCount = ball.trail.length - trailStart;
+  for (let i = trailStart; i < ball.trail.length; i += 1) {
+    const pt = ball.trail[i];
+    const progress = (i - trailStart + 1) / Math.max(1, trailCount);
+    const alpha = progress * (ball.isShot ? 0.55 : 0.36);
+    const scale = 1 + pt.z / 150;
+    ctx.fillStyle = ball.isShot
+      ? `rgba(255, 232, 140, ${alpha.toFixed(3)})`
+      : `rgba(248, 251, 255, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y - pt.z * 0.55, BALL.radius * 0.68 * scale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ground shadow offset with height `z`
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(
+    ball.x + ball.z * 0.25,
+    ball.y + 4 + ball.z * 0.45,
+    BALL.radius * (1 - Math.min(0.35, ball.z / 260)),
+    BALL.radius * 0.72 * (1 - Math.min(0.35, ball.z / 260)),
+    0,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
+  // Rising ball body
+  const r = BALL.radius * (1 + ball.z / 150);
+  const by = ball.y - ball.z * 0.55;
+  ctx.save();
+  ctx.translate(ball.x, by);
+
+  // Soft dark halo so the ball stays unmistakable at thumbnail scale
+  ctx.fillStyle = 'rgba(8, 13, 22, 0.48)';
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.rotate(ball.spin);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Classic pentagon patches so ball reads cleanly in motion and at thumbnail size
+  ctx.fillStyle = '#18202c';
+  ctx.beginPath();
+  for (let i = 0; i < 5; i += 1) {
+    const a = (i * Math.PI * 2) / 5;
+    const px = Math.cos(a) * r * 0.42;
+    const py = Math.sin(a) * r * 0.42;
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  for (let i = 0; i < 5; i += 1) {
+    const a = (i * Math.PI * 2) / 5 + 0.32;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86, r * 0.24, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.strokeStyle = '#0c131d';
+  ctx.lineWidth = 1.8;
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+
+  // Crisp 2px near-white outer ring around the ball
+  ctx.strokeStyle = 'rgba(248, 250, 255, 0.96)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(0, 0, r + 1.6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawEffects(ctx, state) {
+  for (let i = 0; i < state.kickRipples.length; i += 1) {
+    const rp = state.kickRipples[i];
+    ctx.strokeStyle = rp.color;
+    ctx.globalAlpha = Math.max(0, rp.life / 0.35);
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(rp.x, rp.y, rp.r, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  for (let i = 0; i < state.confetti.length; i += 1) {
+    const c = state.confetti[i];
+    ctx.fillStyle = c.color;
+    ctx.globalAlpha = Math.max(0, Math.min(1, c.life));
+    ctx.fillRect(c.x - c.size * 0.5, c.y - c.size * 0.5, c.size, c.size * 0.7);
+  }
+  ctx.globalAlpha = 1;
+}
+
+/**
+ * Create the canvas renderer handling window resize, letterbox scaling, and full frame composition.
+ * @param {HTMLCanvasElement} canvas
+ */
 export function createRenderer(canvas) {
-  const context = canvas.getContext('2d');
-  const view = { scale: 1, x: 0, y: 0 };
-  const scoreLabel = cachedLabel('Score ');
-  const levelLabel = cachedLabel('Level ');
-  const finalLabel = cachedLabel('Score ');
-  const bestLabel = cachedLabel('Best ');
+  const ctx = canvas.getContext('2d');
+  const pitchAssets = createPitchAssets();
+  let viewport = { offsetX: 0, offsetY: 0, scale: 1 };
 
-  function resize() {
-    const ratio = window.devicePixelRatio || 1;
-    const width = Math.round(window.innerWidth * ratio);
-    const height = Math.round(window.innerHeight * ratio);
-    canvas.width = width;
-    canvas.height = height;
-    view.scale = Math.min(width / FIELD.width, height / FIELD.height);
-    view.x = (width - FIELD.width * view.scale) / 2;
-    view.y = (height - FIELD.height * view.scale) / 2;
+  function syncCanvasSize() {
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const rect = canvas.getBoundingClientRect();
+    const cw = Math.max(1, Math.round(rect.width || window.innerWidth || FIELD.width));
+    const ch = Math.max(1, Math.round(rect.height || window.innerHeight || FIELD.height));
+    const targetW = Math.round(cw * dpr);
+    const targetH = Math.round(ch * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    const scale = Math.min(cw / FIELD.width, ch / FIELD.height);
+    const offsetX = (cw - FIELD.width * scale) * 0.5;
+    const offsetY = (ch - FIELD.height * scale) * 0.5;
+    viewport = { offsetX, offsetY, scale, dpr };
   }
 
-  const fonts = new Map();
-  function text(value, x, y, size, color, align) {
-    if (!fonts.has(size)) fonts.set(size, `${size}px ${FONT}`);
-    context.font = fonts.get(size);
-    context.fillStyle = color;
-    context.textAlign = align;
-    context.fillText(value, x, y);
+  function getViewport() {
+    return viewport;
   }
 
-  function drawField(state) {
-    context.fillStyle = PALETTE.sky;
-    context.fillRect(0, 0, FIELD.width, FIELD.height);
-    context.fillStyle = PALETTE.ground;
-    context.fillRect(0, FIELD.groundY, FIELD.width, FIELD.height - FIELD.groundY);
+  function draw(state, shootCharge = 0) {
+    syncCanvasSize();
+    const { dpr, offsetX, offsetY, scale } = viewport;
 
-    const items = state.items;
-    for (let index = 0; index < items.length; index += 1) {
-      const item = items[index];
-      if (!item.active) continue;
-      if (item.kind === KIND_COIN) {
-        context.fillStyle = PALETTE.coin;
-        context.beginPath();
-        context.arc(item.x + item.width / 2, item.y + item.height / 2, item.width / 2, 0, Math.PI * 2);
-        context.fill();
-      } else {
-        context.fillStyle = PALETTE.block;
-        context.fillRect(item.x, item.y, item.width, item.height);
-      }
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, canvas.width / dpr, canvas.height / dpr);
+
+    ctx.translate(offsetX, offsetY);
+    ctx.scale(scale, scale);
+
+    drawPitchAndCrowd(ctx, pitchAssets, state);
+
+    // Tactical pass/shape dashed arrow for the active home player when in possession
+    const active = state.players.find((p) => p.id === state.controlledId);
+    if (state.phase === STATE.PLAY && active && state.ball.ownerId === active.id && state.passOption) {
+      drawPassHintArrow(ctx, active, state.passOption);
     }
 
-    const player = state.player;
-    // Blink while invulnerable after a hit: hidden on every other tenth of a second.
-    if (player.invulnerable === 0 || Math.floor(player.invulnerable * 10) % 2 === 1) {
-      context.fillStyle = PALETTE.player;
-      context.fillRect(player.x, player.y, player.width, player.height);
+    // Sort players top-to-bottom for clean depth overlap
+    const sortedPlayers = state.players.slice().sort((a, b) => a.y - b.y);
+    for (let i = 0; i < sortedPlayers.length; i += 1) {
+      const p = sortedPlayers[i];
+      const isControlled = p.id === state.controlledId && state.phase !== STATE.TITLE;
+      const isCarrier = p.id === state.ball.ownerId;
+      drawPlayer(ctx, p, {
+        isControlled,
+        isCarrier,
+        shootCharge: isControlled ? shootCharge : 0,
+      });
     }
+
+    drawBall(ctx, state.ball);
+    drawGoals(ctx);
+    drawEffects(ctx, state);
+
+    if (state.phase !== STATE.TITLE) {
+      drawHud(ctx, state);
+    }
+    drawOverlayScreen(ctx, state);
+    ctx.restore();
   }
 
-  function drawHud(state) {
-    context.textBaseline = 'top';
-    text(scoreLabel(state.score), 24, 20, 28, PALETTE.text, 'left');
-    text(levelLabel(state.level), FIELD.width / 2, 20, 28, PALETTE.text, 'center');
-    const firstLife = FIELD.width - 24 - LIVES * (LIFE_SIZE + LIFE_GAP) + LIFE_GAP;
-    text('Lives', firstLife - 12, 20, 28, PALETTE.text, 'right');
-    for (let life = 0; life < LIVES; life += 1) {
-      context.fillStyle = life < state.lives ? PALETTE.player : PALETTE.ground;
-      context.fillRect(firstLife + life * (LIFE_SIZE + LIFE_GAP), 24, LIFE_SIZE, LIFE_SIZE);
-    }
-  }
-
-  function drawPanel(title, lines, prompt) {
-    const height = PANEL.top + lines.length * PANEL.line + PANEL.bottom;
-    const x = (FIELD.width - PANEL.width) / 2;
-    const y = (FIELD.height - height) / 2;
-    context.fillStyle = PALETTE.panel;
-    context.fillRect(x, y, PANEL.width, height);
-    context.textBaseline = 'alphabetic';
-    text(title, FIELD.width / 2, y + 78, 48, PALETTE.text, 'center');
-    for (let index = 0; index < lines.length; index += 1) {
-      text(lines[index], FIELD.width / 2, y + PANEL.top + index * PANEL.line, 22, PALETTE.muted, 'center');
-    }
-    text(prompt, FIELD.width / 2, y + height - 40, 24, PALETTE.coin, 'center');
-  }
-
-  const TITLE_LINES = ['Dodge the red blocks. Catch the gold coins.', 'Move with ← → or A D.  Pause with P.', ''];
-  const PAUSED_LINES = ['The blocks will wait for you.'];
-  const OVER_LINES = ['', ''];
-
-  /** Paint one frame: the field, then the HUD or a panel for the screen the game is on. */
-  function draw(state, screen, best) {
-    context.setTransform(1, 0, 0, 1, 0, 0);
-    context.fillStyle = PALETTE.backdrop;
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.setTransform(view.scale, 0, 0, view.scale, view.x, view.y);
-    drawField(state);
-    if (screen === SCREEN_TITLE) {
-      TITLE_LINES[2] = bestLabel(best);
-      drawPanel('Block Dodger', TITLE_LINES, 'Press Space or click to start');
-      return;
-    }
-    drawHud(state);
-    if (screen === SCREEN_PAUSED) drawPanel('Paused', PAUSED_LINES, 'Press P to resume');
-    else if (screen === SCREEN_OVER) {
-      OVER_LINES[0] = finalLabel(state.score);
-      OVER_LINES[1] = bestLabel(best);
-      drawPanel('Game over', OVER_LINES, 'Press Space or click to play again');
-    }
-  }
-
-  resize();
-  window.addEventListener('resize', resize);
-  return { draw };
+  return { draw, getViewport };
 }
