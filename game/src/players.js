@@ -258,34 +258,77 @@ export function drawPlayer(ctx, player, { isControlled, isCarrier, shootCharge }
   ctx.fill();
   ctx.restore();
 
-  // Kit disc with shoulder sash stripe
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.fillStyle = kitColor;
-  ctx.fill();
-
-  ctx.save();
-  ctx.clip();
+  // Top-down footballer silhouette: shorts (bottom), shoulders, wide shirt/torso, head + hair
+  // 1. Shorts (facing-independent rounded rect at bottom of body)
+  const shortsW = r * 1.24;
+  const shortsH = r * 0.66;
+  const shortsY = r * 0.14;
   ctx.fillStyle = trimColor;
-  ctx.fillRect(-r, -r, r * 2, 5.5);
-  ctx.fillRect(-r, r - 5.5, r * 2, 5.5);
-  ctx.restore();
-
-  ctx.lineWidth = 2.6;
   ctx.strokeStyle = '#0c131d';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.roundRect(-shortsW * 0.5, shortsY, shortsW, shortsH, 5);
+  ctx.fill();
   ctx.stroke();
 
-  // Shirt number (high contrast >= 14px)
-  ctx.font = '800 15px system-ui, -apple-system, sans-serif';
+  // 2. Shoulders (two short thick strokes at the sides in primary/keeper colour)
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#0c131d';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.96, -r * 0.08);
+  ctx.lineTo(-r * 0.56, -r * 0.12);
+  ctx.moveTo(r * 0.56, -r * 0.12);
+  ctx.lineTo(r * 0.96, -r * 0.08);
+  ctx.stroke();
+
+  ctx.strokeStyle = kitColor;
+  ctx.lineWidth = 6.2;
+  ctx.beginPath();
+  ctx.moveTo(-r * 0.96, -r * 0.08);
+  ctx.lineTo(-r * 0.56, -r * 0.12);
+  ctx.moveTo(r * 0.56, -r * 0.12);
+  ctx.lineTo(r * 0.96, -r * 0.08);
+  ctx.stroke();
+
+  // 3. Shirt / body (wider than tall with 2px dark outline)
+  ctx.fillStyle = kitColor;
+  ctx.strokeStyle = '#0c131d';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, -r * 0.14, r * 0.84, r * 0.52, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 4. Head (smaller circle in warm skin tone, offset slightly toward facing direction)
+  const headR = r * 0.42;
+  const hx = Math.cos(angle) * (r * 0.16);
+  const hy = -r * 0.34 + Math.sin(angle) * (r * 0.12);
+  ctx.fillStyle = '#d9a06b';
+  ctx.strokeStyle = '#0c131d';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(hx, hy, headR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 5. Hair cap over the back half of the head
+  ctx.fillStyle = '#241a12';
+  ctx.beginPath();
+  ctx.arc(hx, hy, headR - 0.3, angle + Math.PI * 0.45, angle + Math.PI * 1.55);
+  ctx.closePath();
+  ctx.fill();
+
+  // 6. Shirt number on the shorts/back area (14px bold white with 3px dark outline)
+  ctx.font = '800 14px system-ui, -apple-system, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
   ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(0,0,0,0.65)';
-  ctx.strokeText(String(player.number), 0, 1);
+  ctx.strokeStyle = '#0c131d';
+  ctx.strokeText(String(player.number), 0, r * 0.44);
   ctx.fillStyle = '#ffffff';
-  ctx.fillText(String(player.number), 0, 1);
+  ctx.fillText(String(player.number), 0, r * 0.44);
 
   // Compact name/number plate only on the controlled player or ball carrier
   if (isControlled || isCarrier) {
