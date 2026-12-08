@@ -68,14 +68,15 @@ function drawBall(ctx, ball) {
   );
   ctx.fill();
 
-  // Rising ball body
-  const r = BALL.radius * (1 + ball.z / 150);
+  // Rising ball body. Drawn a little larger than its physics radius so the ball stays the
+  // clearest small object on the page when the contact sheet shrinks this frame to 768 px wide.
+  const r = BALL.radius * (1 + ball.z / 150) * 1.45;
   const by = ball.y - ball.z * 0.55;
   ctx.save();
   ctx.translate(ball.x, by);
 
   // Soft dark halo so the ball stays unmistakable at thumbnail scale
-  ctx.fillStyle = 'rgba(8, 13, 22, 0.48)';
+  ctx.fillStyle = 'rgba(8, 13, 22, 0.5)';
   ctx.beginPath();
   ctx.arc(0, 0, r + 5, 0, Math.PI * 2);
   ctx.fill();
@@ -89,12 +90,12 @@ function drawBall(ctx, ball) {
   ctx.fill();
 
   // Classic pentagon patches so ball reads cleanly in motion and at thumbnail size
-  ctx.fillStyle = '#18202c';
+  ctx.fillStyle = '#141b25';
   ctx.beginPath();
   for (let i = 0; i < 5; i += 1) {
     const a = (i * Math.PI * 2) / 5;
-    const px = Math.cos(a) * r * 0.42;
-    const py = Math.sin(a) * r * 0.42;
+    const px = Math.cos(a) * r * 0.46;
+    const py = Math.sin(a) * r * 0.46;
     if (i === 0) ctx.moveTo(px, py);
     else ctx.lineTo(px, py);
   }
@@ -104,22 +105,22 @@ function drawBall(ctx, ball) {
   for (let i = 0; i < 5; i += 1) {
     const a = (i * Math.PI * 2) / 5 + 0.32;
     ctx.beginPath();
-    ctx.arc(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86, r * 0.24, 0, Math.PI * 2);
+    ctx.arc(Math.cos(a) * r * 0.86, Math.sin(a) * r * 0.86, r * 0.3, 0, Math.PI * 2);
     ctx.fill();
   }
 
   ctx.strokeStyle = '#0c131d';
-  ctx.lineWidth = 1.8;
+  ctx.lineWidth = 2.2;
   ctx.beginPath();
   ctx.arc(0, 0, r, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
   // Crisp 2px near-white outer ring around the ball
-  ctx.strokeStyle = 'rgba(248, 250, 255, 0.96)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(248, 250, 255, 0.98)';
+  ctx.lineWidth = 2.4;
   ctx.beginPath();
-  ctx.arc(0, 0, r + 1.6, 0, Math.PI * 2);
+  ctx.arc(0, 0, r + 2, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 }
