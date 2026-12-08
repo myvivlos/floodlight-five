@@ -336,10 +336,18 @@ export function drawPlayer(ctx, player, { isControlled, isCarrier, shootCharge }
     ctx.font = '700 11px system-ui, -apple-system, sans-serif';
     const w = ctx.measureText(label).width + 12;
     const py = -r - 32;
-    ctx.fillStyle = isControlled ? 'rgba(12,19,29,0.92)' : 'rgba(184,29,51,0.92)';
     ctx.beginPath();
     ctx.roundRect(-w / 2, py, w, 16, 4);
-    ctx.fill();
+    if (isControlled) {
+      ctx.fillStyle = 'rgba(12,19,29,0.92)';
+      ctx.fill();
+    } else {
+      ctx.save();
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = kitColor;
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.strokeStyle = isControlled ? COLORS.gold : 'rgba(255,255,255,0.65)';
     ctx.lineWidth = 1.2;
     ctx.stroke();
@@ -348,6 +356,9 @@ export function drawPlayer(ctx, player, { isControlled, isCarrier, shootCharge }
     ctx.beginPath();
     ctx.roundRect(-w / 2 - 0.5, py - 0.5, w + 1, 17, 4.5);
     ctx.stroke();
+    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = '#070b12';
+    ctx.strokeText(label, 0, py + 8.5);
     ctx.fillStyle = '#ffffff';
     ctx.fillText(label, 0, py + 8.5);
   }
